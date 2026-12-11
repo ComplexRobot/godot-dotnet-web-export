@@ -55,7 +55,7 @@ jobs:
 
 
   build-macos-editor:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     env:
       # The Vulkan driver needs the MoltenVK SDK; the editor uses Metal instead.
@@ -82,7 +82,15 @@ jobs:
         run: pip install scons
 
       - name: Build Editor (macOS)
-        run: scons -C godot platform=macos target=editor module_mono_enabled=yes ${{ env.SCONS_FLAGS }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y libarchive-tools
+          sdk=Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+          curl -fsSL https://swcdn.apple.com/content/downloads/09/08/047-91568-A_Y1CFZWQCD4/4xekpyz43i26dbp4enxfro8eb1q7wiujh5/CLTools_macOSNMOS_SDK.pkg -o "$RUNNER_TEMP/sdk.pkg"
+          bsdtar -xOf "$RUNNER_TEMP/sdk.pkg" Payload | python3 -c 'import lzma,sys; i=sys.stdin.buffer; i.read(12)
+          while h := i.read(16):
+              b=i.read(int.from_bytes(h[8:], "big")); sys.stdout.buffer.write(lzma.decompress(b) if b.startswith(b"\xfd7zXZ\x00") else b)' | bsdtar -xf - -C "$RUNNER_TEMP" "./$sdk"
+          curl -fsSL https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/LLVM-21.1.8-macOS-ARM64.tar.xz | tar -xJO --wildcards '*/libclang_rt.osx.a' > "$RUNNER_TEMP/libclang_rt.osx.a"
+          APPLE_LLVM_CROSS=1 PATH="/usr/lib/llvm-21/bin:$PATH" scons -C godot platform=macos target=editor module_mono_enabled=yes ${{ env.SCONS_FLAGS }} MACOS_SDK_PATH="$RUNNER_TEMP/$sdk" linkflags="-fuse-ld=lld -L$RUNNER_TEMP -lclang_rt.osx"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
@@ -278,9 +286,8 @@ jobs:
           path: ${{ steps.prepare.outputs.filename }}.zip
 
 
-  # Must run on macOS to sign the app bundle.
   build-final-zip-macos:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     needs: [build-final-zip, build-macos-editor]
 
@@ -321,9 +328,11 @@ jobs:
           mkdir -p ${app}/Contents/MacOS
           mv godot/bin/godot.macos.editor.arm64.mono ${app}/Contents/MacOS/Godot
           chmod +x ${app}/Contents/MacOS/Godot
-          strip ${app}/Contents/MacOS/Godot
+          llvm-strip-21 --keep-undefined ${app}/Contents/MacOS/Godot
           mv godot/bin/GodotSharp ${app}/Contents/Resources/GodotSharp
-          codesign --force --deep --sign - $app
+          mv ${app}/Contents/Info_arm64.plist ${app}/Contents/Info.plist && rm ${app}/Contents/Info_x86_64.plist
+          curl -fsSL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz | tar -xz -C "$RUNNER_TEMP" --strip-components=1 --wildcards '*/rcodesign'
+          "$RUNNER_TEMP/rcodesign" sign "$app"
 
           mv godot/bin/nuget $filename
           mv godot/bin/godot.web.template_release.wasm32.mono.zip ${filename}/web_release.zip
@@ -337,7 +346,7 @@ jobs:
           echo "filename=${filename}" >> "$GITHUB_OUTPUT"
 
       - name: Create Zip File
-        run: ditto -c -k --keepParent ${{ steps.prepare.outputs.filename }} ${{ steps.prepare.outputs.filename }}.zip
+        run: zip -q -9 -r ${{ steps.prepare.outputs.filename }}.zip ${{ steps.prepare.outputs.filename }}
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
