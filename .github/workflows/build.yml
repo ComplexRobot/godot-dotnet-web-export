@@ -55,7 +55,7 @@ jobs:
 
 
   build-macos-editor:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     env:
       # The Vulkan driver needs the MoltenVK SDK; the editor uses Metal instead.
@@ -65,6 +65,7 @@ jobs:
         optimize=speed
         lto=thin
         ccflags="-DNDEBUG"
+      APPLE_LLVM_CROSS: 1
 
     steps:
       - name: Checkout Repository
@@ -81,8 +82,25 @@ jobs:
       - name: Set Up SCons
         run: pip install scons
 
+      - name: Set Up LLVM
+        run: sudo apt-get install -y --no-install-recommends llvm
+
+      - name: Set Up macOS SDK
+        uses: actions/checkout@v6
+        with:
+          repository: alexey-lysiuk/macos-sdk
+          path: sdkrepo
+          sparse-checkout: MacOSX26.5.sdk
+          filter: blob:none
+
+      - name: Set Up Compiler Runtime
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: rt
+          create-args: compiler-rt_osx-arm64
+
       - name: Build Editor (macOS)
-        run: scons -C godot platform=macos target=editor module_mono_enabled=yes ${{ env.SCONS_FLAGS }}
+        run: scons -C godot platform=macos target=editor module_mono_enabled=yes ${{ env.SCONS_FLAGS }} MACOS_SDK_PATH=$GITHUB_WORKSPACE/sdkrepo/MacOSX26.5.sdk linkflags="-fuse-ld=lld -Wl,-dead_strip $(echo $MAMBA_ROOT_PREFIX/envs/rt/lib/clang/*/lib/darwin/libclang_rt.osx.a)"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
