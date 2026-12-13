@@ -100,7 +100,11 @@ jobs:
           create-args: compiler-rt_osx-arm64
 
       - name: Build Editor (macOS)
-        run: scons -C godot platform=macos target=editor module_mono_enabled=yes ${{ env.SCONS_FLAGS }} MACOS_SDK_PATH=$GITHUB_WORKSPACE/sdkrepo/MacOSX26.5.sdk linkflags="-fuse-ld=lld -Wl,-dead_strip $(echo $MAMBA_ROOT_PREFIX/envs/rt/lib/clang/*/lib/darwin/libclang_rt.osx.a)"
+        run: >-
+          scons -C godot platform=macos target=editor module_mono_enabled=yes ${{ env.SCONS_FLAGS }}
+          MACOS_SDK_PATH=$GITHUB_WORKSPACE/sdkrepo/MacOSX26.5.sdk
+          linkflags="-fuse-ld=lld -Wl,-dead_strip
+          $(echo $MAMBA_ROOT_PREFIX/envs/rt/lib/clang/*/lib/darwin/libclang_rt.osx.a)"
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v7
